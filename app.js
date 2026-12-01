@@ -332,6 +332,25 @@ const LETTERS = [
             { id: 'numero_doc_asegurado', label: 'Número de Documento', placeholder: 'Ej: 1.234.567.890', required: true },
             { id: 'correo_electronico', label: 'Correo Electrónico', placeholder: 'ejemplo@correo.com', required: true }
         ]
+    },
+    {
+        id: 'modificacion_poliza',
+        title: 'Solicitud Modificación de Póliza',
+        desc: 'Solicitud abierta para realizar cualquier modificación en una póliza vigente',
+        icon: '📝',
+        iconColor: 'orange',
+        requiresClientSignature: true,
+        fields: [
+            { id: 'fecha', label: 'Fecha de elaboración (Hoy)', type: 'date', required: true },
+            { id: 'aseguradora', label: 'Aseguradora', type: 'select', options: INSURERS, required: true },
+            { id: 'ramo', label: 'Ramo', type: 'select', options: BRANCHES, required: true },
+            { id: 'numero_poliza', label: 'Número de Póliza', placeholder: 'Ej: 123456', required: true },
+            { id: 'modificacion', label: 'Modificación Solicitada', type: 'textarea', placeholder: 'Describa claramente la modificación que desea solicitar en su póliza...', required: true, fullWidth: true },
+            { id: '_section_firma', label: 'Datos del Tomador', type: 'section' },
+            { id: 'nombre_tomador', label: 'Nombre del Tomador', placeholder: 'Nombre completo o razón social', required: true },
+            { id: 'tipo_doc', label: 'Tipo de Documento', type: 'select', options: ['Cédula de Ciudadanía', 'Cédula de Extranjería', 'NIT', 'Pasaporte'], required: true },
+            { id: 'numero_doc', label: 'Número de Documento', placeholder: 'Ej: 1.234.567.890', required: true },
+        ]
     }
 ];
 
@@ -653,12 +672,16 @@ function handleSelectChange(selectEl, fieldId) {
 
     const manualContainer = document.getElementById(`manual-container-${fieldId}`);
     if (manualContainer) {
+        const manualInput = document.getElementById(`field-${fieldId}-manual`);
         if (selectEl.value === 'OTRA') {
             manualContainer.style.display = 'block';
-            const manualInput = document.getElementById(`field-${fieldId}-manual`);
-            if (manualInput) manualInput.focus();
+            if (manualInput) {
+                if (selectEl.required) manualInput.required = true;
+                manualInput.focus();
+            }
         } else {
             manualContainer.style.display = 'none';
+            if (manualInput) manualInput.required = false;
         }
     }
 
@@ -817,6 +840,7 @@ function generatePDF(e) {
             case 'retiro_asegurado_salud': generateRetiroAseguradoSalud(doc, y, marginLeft, contentWidth, pageWidth, marginRight); break;
             case 'nombramiento_arl': generateNombramientoArl(doc, y, marginLeft, contentWidth, pageWidth, marginRight); break;
             case 'certificado_retencion_reembolsos': generateCertificadoRetencionReembolsos(doc, y, marginLeft, contentWidth, pageWidth, marginRight); break;
+            case 'modificacion_poliza': generateModificacionPoliza(doc, y, marginLeft, contentWidth, pageWidth, marginRight); break;
         }
 
         // ---- Save ----
@@ -882,6 +906,35 @@ function pdfWriteText(doc, text, x, y, maxWidth) {
     const lines = doc.splitTextToSize(text, maxWidth);
     doc.text(lines, x, y);
     return y + (lines.length * 5.5);
+}
+
+/**
+ * Writes multi-paragraph text and adds pages automatically before reaching the footer.
+ */
+function pdfWritePaginatedText(doc, text, x, y, maxWidth, pageWidth, pageHeight) {
+    const bottomLimit = pageHeight - 25;
+    const paragraphs = text.split(/\r?\n/);
+
+    paragraphs.forEach((paragraph, idx) => {
+        if (!paragraph.trim()) {
+            if (idx > 0) y += 3.5;
+            return;
+        }
+        const lines = doc.splitTextToSize(paragraph, maxWidth);
+        lines.forEach(line => {
+            if (y > bottomLimit) {
+                pdfFooter(doc, pageWidth, pageHeight);
+                doc.addPage();
+                y = 25;
+                pdfSetNormal(doc);
+            }
+            doc.text(line, x, y);
+            y += 5.5;
+        });
+        if (idx < paragraphs.length - 1) y += 2;
+    });
+
+    return y;
 }
 
 function pdfDrawSignatureBlock(doc, y, ml, cw, name, tipoDoc, numDoc, fieldIdPrefix) {
@@ -1640,4 +1693,64 @@ function generateCertificadoRetencionReembolsos(doc, y, ml, cw, pw, mr) {
     doc.text(correoElectronico, ml, y); y += 5.5;
 
     pdfFooter(doc, pw, doc.internal.pageSize.getHeight());
+}
+
+function generateModificacionPoliza(doc, y, ml, cw, pw, mr) {
+    const fecha = formatDate(getFieldValue('fecha'));
+    const aseguradora = getFieldValue('aseguradora');
+    const ramo = getFieldValue('ramo');
+    const nPoliza = getFieldValue('numero_poliza');
+    const modificacion = getFieldValue('modificacion');
+    const nombreTomador = getFieldValue('nombre_tomador');
+    const tipoDoc = getFieldValue('tipo_doc');
+    const numDoc = getFieldValue('numero_doc');
+    const pageHeight = doc.internal.pageSize.getHeight();
+
+    // Date
+    pdfSetNormal(doc);
+    y = pdfWriteText(doc, `Medellín, ${fecha}.`, ml, y, cw);
+    y += 8;
+
+    // Addressee
+    pdfSetBold(doc);
+    doc.text('SEÑORES', ml, y); y += 5.5;
+    doc.text(aseguradora.toUpperCase(), ml, y); y += 10;
+
+    // Subject
+    pdfSetSubject(doc);
+    y = pdfWriteText(doc, `ASUNTO: SOLICITUD DE MODIFICACIÓN DE PÓLIZA No. ${nPoliza}`, ml, y, cw);
+    y += 8;
+
+    // Intro body (supports both natural persons and NIT legal representatives)
+    pdfSetNormal(doc);
+    const repName = tipoDoc === 'NIT' ? getFieldValue('rep_nombre_tipo_doc') : '';
+    const repId = tipoDoc === 'NIT' ? getFieldValue('rep_id_tipo_doc') : '';
+    const introText = (tipoDoc === 'NIT' && repName && repId)
+        ? `Por medio de la presente, yo ${repName}, identificado(a) con C.C. No. ${repId}, en mi calidad de representante legal de ${nombreTomador}, identificado con NIT No. ${numDoc}, tomador de la póliza número ${nPoliza} del ramo ${ramo}, solicito a ${aseguradora} realizar la siguiente modificación:`
+        : `Por medio de la presente, yo ${nombreTomador}, identificado(a) con ${tipoDoc} No. ${numDoc}, en mi calidad de tomador de la póliza número ${nPoliza} del ramo ${ramo}, solicito a ${aseguradora} realizar la siguiente modificación:`;
+
+    y = pdfWriteText(doc, introText, ml, y, cw);
+    y += 5;
+
+    // Open modification detail
+    y = pdfWritePaginatedText(doc, modificacion, ml, y, cw, pw, pageHeight);
+    y += 8;
+
+    // Ensure closing and signature block fit cleanly without overlapping footer
+    const signatureNeededHeight = tipoDoc === 'NIT' ? 68 : 50;
+    if (y + signatureNeededHeight > pageHeight - 20) {
+        pdfFooter(doc, pw, pageHeight);
+        doc.addPage();
+        y = 25;
+        pdfSetNormal(doc);
+    }
+
+    y = pdfWriteText(doc, 'Agradezco su gestión y confirmación una vez realizado el trámite.', ml, y, cw);
+    y += 10;
+
+    // Signature
+    doc.text('Atentamente,', ml, y); y += 8;
+    y = pdfDrawSignatureBlock(doc, y, ml, cw, nombreTomador, tipoDoc, numDoc, 'tipo_doc');
+
+    pdfFooter(doc, pw, pageHeight);
 }
