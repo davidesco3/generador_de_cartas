@@ -102,9 +102,14 @@ const LETTERS = [
             { id: 'numero_poliza', label: 'Número de Póliza', placeholder: 'Ej: 123456', required: true },
             { id: 'motivo', label: 'Motivo de Cancelación', type: 'textarea', placeholder: 'Indique el motivo por el cual desea cancelar la póliza', required: true, fullWidth: true },
             { id: '_section_firma', label: 'Datos del Tomador', type: 'section' },
+            { id: 'tipo_persona', label: 'Tipo de Persona', type: 'radio', options: ['Persona Natural', 'Persona Jurídica'], defaultValue: 'Persona Natural', required: true, fullWidth: true },
             { id: 'nombre_tomador', label: 'Nombre del Tomador', placeholder: 'Nombre completo', required: true },
-            { id: 'tipo_doc', label: 'Tipo de Documento', type: 'select', options: ['Cédula de Ciudadanía', 'Cédula de Extranjería', 'NIT', 'Pasaporte'], required: true },
+            { id: 'tipo_doc', label: 'Tipo de Documento', type: 'select', options: ['Cédula de Ciudadanía', 'Cédula de Extranjería', 'NIT', 'Pasaporte'], required: true, disableNitRep: true },
             { id: 'numero_doc', label: 'Número de Documento', placeholder: 'Ej: 1.234.567.890', required: true },
+            { id: '_section_rep_legal', label: 'Datos del Representante Legal (Quien Firma)', type: 'section', showWhen: { field: 'tipo_persona', value: 'Persona Jurídica' } },
+            { id: 'nombre_representante', label: 'Nombre del Representante Legal', placeholder: 'Nombre completo', required: true, showWhen: { field: 'tipo_persona', value: 'Persona Jurídica' } },
+            { id: 'tipo_doc_representante', label: 'Tipo de Documento del Representante', type: 'select', options: ['Cédula de Ciudadanía', 'Cédula de Extranjería', 'Pasaporte'], required: true, showWhen: { field: 'tipo_persona', value: 'Persona Jurídica' } },
+            { id: 'identificacion_representante', label: 'Número de Identificación del Representante', placeholder: 'Ej: 1.234.567.890', required: true, showWhen: { field: 'tipo_persona', value: 'Persona Jurídica' } },
         ]
     },
     {
@@ -421,8 +426,12 @@ function renderForm(fields) {
     container.innerHTML = '';
 
     fields.forEach(field => {
+        const showWhenAttrs = field.showWhen
+            ? `data-show-field="${field.showWhen.field}" data-show-value="${field.showWhen.value}"`
+            : '';
+
         if (field.type === 'section') {
-            container.innerHTML += `<div class="form-section-title">${field.label}</div>`;
+            container.innerHTML += `<div class="form-section-title" ${showWhenAttrs}>${field.label}</div>`;
             return;
         }
         if (field.type === 'beneficiary_table') {
@@ -440,11 +449,24 @@ function renderForm(fields) {
 
         const isFullWidth = field.fullWidth || field.type === 'textarea';
         const reqMark = field.required ? '<span class="required">*</span>' : '';
+        const reqAttr = field.required ? 'required data-required="true"' : '';
 
         let inputHTML = '';
-        if (field.type === 'select') {
+        if (field.type === 'radio') {
             inputHTML = `
-                <select id="field-${field.id}" ${field.required ? 'required' : ''} onchange="handleSelectChange(this, '${field.id}')">
+                <div class="radio-group" id="field-${field.id}" role="radiogroup" aria-label="${field.label}">
+                    ${field.options.map((opt, idx) => {
+                        const checked = (field.defaultValue ? opt === field.defaultValue : idx === 0) ? 'checked' : '';
+                        return `
+                        <label class="radio-option">
+                            <input type="radio" name="${field.id}" value="${opt}" ${checked} ${field.required ? 'required' : ''} onchange="handleRadioChange(this, '${field.id}')">
+                            <span class="radio-pill">${opt}</span>
+                        </label>`;
+                    }).join('')}
+                </div>`;
+        } else if (field.type === 'select') {
+            inputHTML = `
+                <select id="field-${field.id}" ${reqAttr} onchange="handleSelectChange(this, '${field.id}')">
                     <option value="">Seleccione...</option>
                     ${field.options.map(opt => `<option value="${opt}">${opt}</option>`).join('')}
                 </select>
@@ -453,7 +475,7 @@ function renderForm(fields) {
                     <input type="text" class="form-control" id="field-${field.id}-manual" placeholder="Escriba aquí...">
                 </div>
             `;
-            if (field.id.startsWith('tipo_doc')) {
+            if (field.id.startsWith('tipo_doc') && !field.disableNitRep && field.options.includes('NIT')) {
                 inputHTML += `
                 <div id="container-rep-${field.id}" style="display: none; margin-top: 15px; padding: 15px; background-color: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; grid-column: 1 / -1;">
                     <div style="margin-bottom: 12px; font-weight: 600; font-size: 0.95rem; color: #334155;">Datos del Representante Legal (Requerido para NIT)</div>
@@ -469,18 +491,20 @@ function renderForm(fields) {
             }
         } else if (field.type === 'textarea') {
             inputHTML = `
-                <textarea id="field-${field.id}" placeholder="${field.placeholder || ''}" ${field.required ? 'required' : ''}></textarea>`;
+                <textarea id="field-${field.id}" placeholder="${field.placeholder || ''}" ${reqAttr}></textarea>`;
         } else {
             inputHTML = `
-                <input type="${field.type || 'text'}" id="field-${field.id}" placeholder="${field.placeholder || ''}" ${field.required ? 'required' : ''}>`;
+                <input type="${field.type || 'text'}" id="field-${field.id}" placeholder="${field.placeholder || ''}" ${reqAttr}>`;
         }
 
         container.innerHTML += `
-            <div class="form-group ${isFullWidth ? 'full-width' : ''}">
+            <div class="form-group ${isFullWidth ? 'full-width' : ''}" ${showWhenAttrs}>
                 <label for="field-${field.id}">${field.label}${reqMark}</label>
                 ${inputHTML}
             </div>`;
     });
+
+    updateConditionalFields();
 }
 
 function renderBeneficiaryTable() {
@@ -642,6 +666,11 @@ function resetApp() {
 function getFieldValue(id) {
     const el = document.getElementById(`field-${id}`);
     if (!el) return '';
+
+    if (el.classList && el.classList.contains('radio-group')) {
+        const checked = el.querySelector('input[type="radio"]:checked');
+        return checked ? checked.value.trim() : '';
+    }
     
     // Feature: Handle "OTRA" for selects
     if (el.tagName === 'SELECT' && el.value === 'OTRA') {
@@ -650,6 +679,51 @@ function getFieldValue(id) {
     }
     
     return el.value.trim();
+}
+
+function handleRadioChange(radioEl, fieldId) {
+    updateConditionalFields();
+
+    if (currentLetter && currentLetter.id === 'cancelacion_poliza' && fieldId === 'tipo_persona') {
+        const isJuridica = radioEl.value === 'Persona Jurídica';
+        const nombreLabel = document.querySelector('label[for="field-nombre_tomador"]');
+        const nombreInput = document.getElementById('field-nombre_tomador');
+        const tipoDocSelect = document.getElementById('field-tipo_doc');
+        const numeroDocInput = document.getElementById('field-numero_doc');
+
+        if (nombreLabel) {
+            nombreLabel.innerHTML = `${isJuridica ? 'Razón Social / Nombre del Tomador' : 'Nombre del Tomador'}<span class="required">*</span>`;
+        }
+        if (nombreInput) {
+            nombreInput.placeholder = isJuridica ? 'Razón social de la empresa' : 'Nombre completo';
+        }
+        if (numeroDocInput) {
+            numeroDocInput.placeholder = isJuridica ? 'Ej: 900.123.456-7' : 'Ej: 1.234.567.890';
+        }
+        if (tipoDocSelect) {
+            if (isJuridica) {
+                tipoDocSelect.value = 'NIT';
+            } else if (tipoDocSelect.value === 'NIT') {
+                tipoDocSelect.value = '';
+            }
+        }
+    }
+}
+
+function updateConditionalFields() {
+    document.querySelectorAll('[data-show-field]').forEach(el => {
+        const targetField = el.dataset.showField;
+        const expectedValue = el.dataset.showValue;
+        const currentValue = getFieldValue(targetField);
+        const visible = currentValue === expectedValue;
+
+        el.style.display = visible ? '' : 'none';
+        el.querySelectorAll('input, select, textarea').forEach(input => {
+            if (input.dataset.required === 'true') {
+                input.required = visible;
+            }
+        });
+    });
 }
 
 function handleSelectChange(selectEl, fieldId) {
@@ -1164,6 +1238,8 @@ function generateCancelacionPoliza(doc, y, ml, cw, pw, mr) {
     const placa = getFieldValue('placa');
     const nPoliza = getFieldValue('numero_poliza');
     const motivo = getFieldValue('motivo');
+    const tipoPersona = getFieldValue('tipo_persona') || 'Persona Natural';
+    const isJuridica = tipoPersona === 'Persona Jurídica';
     const nombreTomador = getFieldValue('nombre_tomador');
     const tipoDoc = getFieldValue('tipo_doc');
     const numDoc = getFieldValue('numero_doc');
@@ -1181,16 +1257,55 @@ function generateCancelacionPoliza(doc, y, ml, cw, pw, mr) {
     y += 8;
 
     const fechaEjecucion = formatDate(getFieldValue('fecha_ejecucion'));
+    const pageHeight = doc.internal.pageSize.getHeight();
     pdfSetNormal(doc);
-    let bodyText = `Por medio de la presente, yo ${nombreTomador}, identificado con ${tipoDoc} No. ${numDoc}, solicito realizar la cancelación de la póliza de ${ramo}`;
-    if (placa) bodyText += ` ${placa}`;
-    bodyText += ` No. ${nPoliza} que actualmente tengo con ustedes por ${motivo}. La cancelación debe hacerse efectiva a partir del ${fechaEjecucion}.`;
-    y = pdfWriteText(doc, bodyText, ml, y, cw);
-    y += 12;
 
-    y = pdfDrawSignatureBlock(doc, y, ml, cw, nombreTomador, tipoDoc, numDoc, 'tipo_doc');
+    if (isJuridica) {
+        const repNombre = getFieldValue('nombre_representante');
+        const repTipoDoc = getFieldValue('tipo_doc_representante');
+        const repNumDoc = getFieldValue('identificacion_representante');
 
-    pdfFooter(doc, pw, doc.internal.pageSize.getHeight());
+        let bodyText = `Por medio de la presente, yo ${repNombre}, identificado(a) con ${repTipoDoc} No. ${repNumDoc}, en mi calidad de representante legal de ${nombreTomador}, identificado con ${tipoDoc} No. ${numDoc}, solicito realizar la cancelación de la póliza de ${ramo}`;
+        if (placa) bodyText += ` ${placa}`;
+        bodyText += ` No. ${nPoliza} que actualmente tenemos con ustedes por ${motivo}. La cancelación debe hacerse efectiva a partir del ${fechaEjecucion}.`;
+        y = pdfWriteText(doc, bodyText, ml, y, cw);
+        y += 12;
+
+        if (y + 48 > pageHeight - 20) {
+            pdfFooter(doc, pw, pageHeight);
+            doc.addPage();
+            y = 25;
+            pdfSetNormal(doc);
+        }
+
+        y = pdfDrawSignatureLine(doc, y, ml, cw);
+        pdfSetBold(doc);
+        doc.text(repNombre, ml, y); y += 5.5;
+        pdfSetNormal(doc);
+        doc.text(`${repTipoDoc} No. ${repNumDoc}`, ml, y); y += 5.5;
+        doc.text('Representante Legal', ml, y); y += 5.5;
+        pdfSetBold(doc);
+        doc.text(nombreTomador, ml, y); y += 5.5;
+        pdfSetNormal(doc);
+        doc.text(tipoDoc === 'NIT' ? `NIT: ${numDoc}` : `${tipoDoc} No. ${numDoc}`, ml, y);
+    } else {
+        let bodyText = `Por medio de la presente, yo ${nombreTomador}, identificado con ${tipoDoc} No. ${numDoc}, solicito realizar la cancelación de la póliza de ${ramo}`;
+        if (placa) bodyText += ` ${placa}`;
+        bodyText += ` No. ${nPoliza} que actualmente tengo con ustedes por ${motivo}. La cancelación debe hacerse efectiva a partir del ${fechaEjecucion}.`;
+        y = pdfWriteText(doc, bodyText, ml, y, cw);
+        y += 12;
+
+        if (y + 34 > pageHeight - 20) {
+            pdfFooter(doc, pw, pageHeight);
+            doc.addPage();
+            y = 25;
+            pdfSetNormal(doc);
+        }
+
+        y = pdfDrawSignatureBlock(doc, y, ml, cw, nombreTomador, tipoDoc, numDoc, 'tipo_doc');
+    }
+
+    pdfFooter(doc, pw, pageHeight);
 }
 
 function generateAperturaColectiva(doc, y, ml, cw, pw, mr) {
